@@ -22,7 +22,8 @@ import { parseAllowedCountries } from "../countries";
 import { checkCodeQuota, getPlanFeatures } from "../billing.server";
 import { isFeatureBlocked, featureBlockedMessage, type PlanFeature } from "../billing";
 import { applyEligibility, listSegments } from "../eligibility.server";
-import { getShopTimeZone } from "../shop.server";
+import { parseMaxDiscountAmount } from "../discount-cap";
+import { getShopCurrencyCode, getShopTimeZone } from "../shop.server";
 import { endOfDayIso } from "../dates";
 import { shouldRequestReviewAfterCreation } from "../review-prompt";
 
@@ -30,7 +31,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session, billing } = await authenticate.admin(request);
   const segments = await listSegments(admin);
   const features = await getPlanFeatures(billing, session.shop);
-  return { segments, features };
+  const currencyCode = await getShopCurrencyCode(admin);
+  return { segments, features, currencyCode };
 };
 
 type ParsedCode = { code: string; used: boolean };
@@ -69,6 +71,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return { error: "Max items discounted must be a whole number of 1 or more." };
     }
     const maxDiscountedItems = parsedMaxItems !== null ? Math.floor(parsedMaxItems) : null;
+    const capResult = parseMaxDiscountAmount(String(formData.get("maxDiscountAmount") || ""), discountType);
+    if ("error" in capResult) return { error: capResult.error };
+    const maxDiscountAmount = capResult.amount;
     const countriesResult = parseAllowedCountries(String(formData.get("allowedCountries") || ""));
     if ("error" in countriesResult) return { error: countriesResult.error };
     const allowedCountries = countriesResult.countries;
@@ -160,6 +165,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     // Features that need a paid plan (existing codes are never affected; this only applies when creating).
     const lockedFeatures: [PlanFeature, boolean][] = [
       ["countryRestriction", allowedCountries.length > 0],
+      ["discountCap", maxDiscountAmount !== null],
     ];
     for (const [feature, isSet] of lockedFeatures) {
       if (isFeatureBlocked(quota.tier, session.shop, feature, { isSet, wasSet: false })) {
@@ -255,6 +261,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         ...(discountType === "fixedAmount" ? { fixedAmount } : { percentage }),
         oncePerOrder,
         ...(maxDiscountedItems !== null ? { maxDiscountedItems } : {}),
+        ...(maxDiscountAmount !== null ? { maxDiscountAmount } : {}),
         ...(allowedCountries.length > 0 ? { allowedCountries } : {}),
         blockedProductTypes,
       }),
@@ -357,7 +364,7 @@ type SelectedItem = { id: string; title: string };
 
 export default function CreateBulkDiscount() {
   const countryRestrictionEnabled = useCountryRestrictionEnabled();
-  const { segments, features } = useLoaderData<typeof loader>();
+  const { segments, features, currencyCode } = useLoaderData<typeof loader>();
   const fetcher = useFetcher<typeof action>();
   const shopify = useAppBridge();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -368,6 +375,7 @@ export default function CreateBulkDiscount() {
   const [fixedAmount, setFixedAmount] = useState("10");
   const [oncePerOrder, setOncePerOrder] = useState(true);
   const [maxDiscountedItems, setMaxDiscountedItems] = useState("");
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState("");
   const [allowedCountries, setAllowedCountries] = useState<string[]>([]);
   const [eligibilityMode, setEligibilityMode] = useState<"all" | "tags" | "segment">("all");
   const [requiredTag, setRequiredTag] = useState("");
@@ -457,6 +465,7 @@ export default function CreateBulkDiscount() {
     formData.set("fixedAmount", fixedAmount);
     formData.set("oncePerOrder", oncePerOrder ? "1" : "0");
     formData.set("maxDiscountedItems", maxDiscountedItems);
+    formData.set("maxDiscountAmount", maxDiscountAmount);
     formData.set("allowedCountries", JSON.stringify(allowedCountries));
     formData.set("codeMode", codeMode);
     formData.set("endsAt", endsAt);
@@ -484,7 +493,7 @@ export default function CreateBulkDiscount() {
       formData.set("productIds", JSON.stringify([]));
     }
     fetcher.submit(formData, { method: "POST", encType: "multipart/form-data" });
-  }, [fetcher, title, discountType, percentage, fixedAmount, oncePerOrder, maxDiscountedItems, allowedCountries, endsAt, usageLimitOne, oncePerCustomer, combinesWithProduct, combinesWithOrder, combinesWithShipping, eligibilityMode, requiredTag, blockedTag, selectedSegmentId, codeMode, csvFile, prefix, codeCount, codeLength, selectionType, selectedItems]);
+  }, [fetcher, title, discountType, percentage, fixedAmount, oncePerOrder, maxDiscountedItems, maxDiscountAmount, allowedCountries, endsAt, usageLimitOne, oncePerCustomer, combinesWithProduct, combinesWithOrder, combinesWithShipping, eligibilityMode, requiredTag, blockedTag, selectedSegmentId, codeMode, csvFile, prefix, codeCount, codeLength, selectionType, selectedItems]);
 
   const handleReset = useCallback(() => {
     setTitle("Bulk Discount");
@@ -620,15 +629,31 @@ export default function CreateBulkDiscount() {
             ))}
           </div>
           {discountType === "percentage" ? (
-            <s-number-field
-              label="Percentage off"
-              inputMode="decimal"
-              value={percentage}
-              min={1}
-              max={100}
-              suffix="%"
-              onInput={numericInputHandler("decimal", setPercentage)}
-            />
+            <>
+              <s-number-field
+                label="Percentage off"
+                inputMode="decimal"
+                value={percentage}
+                min={1}
+                max={100}
+                suffix="%"
+                onInput={numericInputHandler("decimal", setPercentage)}
+              />
+              {features.discountCap ? (
+                <s-number-field
+                  label={`Maximum discount per order${currencyCode ? ` (${currencyCode})` : ""} (optional)`}
+                  inputMode="decimal"
+                  value={maxDiscountAmount}
+                  min={0.01}
+                  step={0.01}
+                  placeholder="No cap"
+                  details="Leave blank for no cap. If the percentage comes to more than this amount on an order, the discount is limited to this amount. Enter it in your store's currency."
+                  onInput={numericInputHandler("decimal", setMaxDiscountAmount)}
+                />
+              ) : (
+                <UpgradeNote feature="discountCap" />
+              )}
+            </>
           ) : (
             <s-number-field
               label="Amount off"

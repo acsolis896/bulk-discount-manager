@@ -12,7 +12,7 @@ import { countryName } from "../countries";
 import { useCountryRestrictionEnabled } from "../feature-flags";
 import { saveFunctionConfig, configSizeProblem, configByteLength, configTooLargeForFunction, splitCollections, expandCollectionProducts } from "../function-config.server";
 import { CardTitle } from "../components/CardTitle";
-import { getShopPrimaryUrl, getShopTimeZone } from "../shop.server";
+import { getShopCurrencyCode, getShopPrimaryUrl, getShopTimeZone } from "../shop.server";
 import { buildDiscountLink } from "../share-link";
 import { endOfDayIso, dateInZone, formatDateInZone, formatMediumDateInZone } from "../dates";
 import { FormStyles } from "../components/FormStyles";
@@ -194,6 +194,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     let discountType: "percentage" | "fixedAmount" = "percentage";
     let oncePerOrder = true;
     let maxDiscountedItems: number | null = null;
+    let maxDiscountAmount: number | null = null;
     let allowedCountries: string[] = [];
     let hasLiveCollections = false;
     try {
@@ -206,6 +207,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
         discountType = cfg.discountType === "fixedAmount" ? "fixedAmount" : "percentage";
         oncePerOrder = cfg.oncePerOrder !== false;
         maxDiscountedItems = Number.isInteger(cfg.maxDiscountedItems) && cfg.maxDiscountedItems > 0 ? cfg.maxDiscountedItems : null;
+        maxDiscountAmount = typeof cfg.maxDiscountAmount === "number" && cfg.maxDiscountAmount > 0 ? cfg.maxDiscountAmount : null;
         allowedCountries = Array.isArray(cfg.allowedCountries) ? cfg.allowedCountries : [];
         hasLiveCollections = Array.isArray(cfg.liveCollectionIds) && cfg.liveCollectionIds.length > 0;
       }
@@ -247,7 +249,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
 
     const timeZone = await getShopTimeZone(admin);
     const storeUrl = await getShopPrimaryUrl(admin);
-    return { timeZone, storeUrl, numericId, title, shop, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, allowedCountries, codes: allCodes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error: null as string | null };
+    const currencyCode = await getShopCurrencyCode(admin);
+    return { timeZone, storeUrl, numericId, title, shop, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, maxDiscountAmount, currencyCode, allowedCountries, codes: allCodes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error: null as string | null };
   } catch (err: unknown) {
     return {
       numericId: params.id,
@@ -260,6 +263,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       combinesWith: { productDiscounts: false, orderDiscounts: false, shippingDiscounts: false },
       oncePerOrder: true,
       maxDiscountedItems: null as number | null,
+      maxDiscountAmount: null as number | null,
+      currencyCode: "",
       allowedCountries: [] as string[],
       codes: [] as RedeemCode[],
       totalCount: 0,
@@ -571,7 +576,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
 export default function DiscountDetails() {
   const countryRestrictionEnabled = useCountryRestrictionEnabled();
-  const { timeZone, storeUrl, title, numericId, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, allowedCountries, codes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error } = useLoaderData<typeof loader>();
+  const { timeZone, storeUrl, title, numericId, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, maxDiscountAmount, currencyCode, allowedCountries, codes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   // In-app links add ?from=app; without it the set was opened from Shopify's Discounts tab.
   const [searchParams] = useSearchParams();
@@ -793,6 +798,9 @@ export default function DiscountDetails() {
   const detailLines = [
     ...(inferredPrefix ? [`Code prefix: ${inferredPrefix}`] : []),
     discountType === "fixedAmount" ? `$${fixedAmount} off eligible items` : `${percentage}% off eligible items`,
+    ...(discountType === "percentage" && maxDiscountAmount
+      ? [`Discount capped at ${maxDiscountAmount}${currencyCode ? ` ${currencyCode}` : ""} per order`]
+      : []),
     oncePerOrder
       ? "Applies to the highest-priced eligible item in the cart only"
       : maxDiscountedItems
