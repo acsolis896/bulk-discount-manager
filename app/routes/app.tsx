@@ -66,7 +66,7 @@ export default function App() {
         <s-link href="/app/additional">View discount sets</s-link>
         <s-link href="/app/settings">Blocked products</s-link>
         <s-link href="/app/plans">Plans</s-link>
-        <s-link href="/app/contact">Contact Us</s-link>
+        <s-link href="/app/contact">Help &amp; Contact</s-link>
       </s-app-nav>
       {isLoading ? (
         <LoadingPage />

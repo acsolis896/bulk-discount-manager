@@ -1,0 +1,42 @@
+.help details {
+  border-top: 1px solid #e1e3e5;
+  padding: 12px 0;
+}
+
+.help details:last-child {
+  border-bottom: 1px solid #e1e3e5;
+}
+
+.help summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.help details > :not(summary) {
+  margin-top: 10px;
+  margin-bottom: 0;
+  line-height: 1.55;
+}
+
+.help ul,
+.help ol {
+  padding-left: 1.25rem;
+}
+
+.help li {
+  margin-bottom: 4px;
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 32rem;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid #e1e3e5;
+}

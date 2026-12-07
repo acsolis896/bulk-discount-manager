@@ -3,6 +3,7 @@ import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { CardTitle } from "../components/CardTitle";
 import { FormStyles } from "../components/FormStyles";
+import { HelpContent, SUPPORT_EMAIL } from "../components/HelpContent";
 
 type TawkWindow = { Tawk_API?: { toggle?: () => void } };
 
@@ -17,8 +18,13 @@ export default function ContactPage() {
   };
 
   return (
-    <s-page heading="Contact Us">
+    <s-page heading="Help & Contact">
       <FormStyles />
+      <s-section>
+        <CardTitle>Help topics</CardTitle>
+        <HelpContent />
+      </s-section>
+
       <s-section>
         <CardTitle>Email</CardTitle>
         <s-stack direction="inline" gap="base" style={{ alignItems: "flex-start" }}>
@@ -26,8 +32,8 @@ export default function ContactPage() {
           <s-stack direction="block" gap="base">
             <s-paragraph>
               Reach us anytime at{" "}
-              <a href="mailto:support@asp-development.com" target="_top">
-                support@asp-development.com
+              <a href={`mailto:${SUPPORT_EMAIL}`} target="_top">
+                {SUPPORT_EMAIL}
               </a>
               .
             </s-paragraph>
