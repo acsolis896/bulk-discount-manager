@@ -18,6 +18,9 @@ query CartLinesDiscountsGenerateRunInput($liveCollectionIds: [ID!]) {
         amountPerQuantity {
           amount
         }
+        compareAtAmountPerQuantity {
+          amount
+        }
       }
       merchandise {
         ... on ProductVariant {

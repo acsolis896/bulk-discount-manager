@@ -39,6 +39,8 @@ export function HelpContent() {
           <li>
             <strong>Discount value</strong>: a percentage or a fixed amount. For a percentage you can set a
             <strong> maximum discount per order</strong>, so &quot;20% off&quot; never takes more than, say, $50.
+            If your store uses market catalogs with reduced prices, you can instead take the percentage off the
+            <strong> compare-at price</strong> (the original price) when an item has one.
           </li>
           <li>
             <strong>Customer eligibility</strong>: require customers to have a certain tag, block customers with a
@@ -68,7 +70,8 @@ export function HelpContent() {
             <strong> code length</strong>. Or import your own list of codes from a CSV file.
           </li>
           <li>
-            Choose the discount value. For a percentage set you can add a <strong>maximum discount per order</strong>.
+            Choose the discount value. For a percentage set you can add a <strong>maximum discount per order</strong>,
+            or take the percentage off the <strong>compare-at price</strong> when an item has one (not both).
           </li>
           <li>
             Choose the items, customer eligibility, countries, usage limits, expiration and combinations, as with

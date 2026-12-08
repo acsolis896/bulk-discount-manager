@@ -19,6 +19,7 @@ import { UpgradeNote } from "../components/UpgradeNote";
 import { CardTitle } from "../components/CardTitle";
 import { FormStyles } from "../components/FormStyles";
 import { parseAllowedCountries } from "../countries";
+import { parseUseCompareAtPrice } from "../compare-at";
 import { applyEligibility, listSegments } from "../eligibility.server";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
@@ -142,6 +143,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     maxDiscountedItems: Number.isInteger(config.maxDiscountedItems) && (config.maxDiscountedItems as number) > 0 ? (config.maxDiscountedItems as number) : null,
     maxCartItems: Number.isInteger(config.maxCartItems) && (config.maxCartItems as number) > 0 ? (config.maxCartItems as number) : null,
     maxDiscountAmount: typeof config.maxDiscountAmount === "number" && config.maxDiscountAmount > 0 ? (config.maxDiscountAmount as number) : null,
+    useCompareAtPrice: config.useCompareAtPrice === true,
     currencyCode: await getShopCurrencyCode(admin),
     timeZone: await getShopTimeZone(admin),
     storeUrl: await getShopPrimaryUrl(admin),
@@ -217,6 +219,9 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       return { error: "Maximum discount amount must be greater than 0." };
     }
     const maxDiscountAmount = parsedMaxDiscountAmount !== null ? Math.round(parsedMaxDiscountAmount * 100) / 100 : null;
+    const compareAtResult = parseUseCompareAtPrice(String(formData.get("useCompareAtPrice") || ""), discountType, maxDiscountAmount !== null);
+    if ("error" in compareAtResult) return { error: compareAtResult.error };
+    const useCompareAtPrice = compareAtResult.value;
 
     if (discountType === "percentage") {
       if (!percentage || percentage < 1 || percentage > 100) return { error: "Percentage must be between 1 and 100." };
@@ -316,6 +321,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       maxDiscountedItems: maxDiscountedItems ?? undefined,
       maxCartItems: maxCartItems ?? undefined,
       maxDiscountAmount: maxDiscountAmount ?? undefined,
+      useCompareAtPrice: useCompareAtPrice || undefined,
       allowedCountries: allowedCountries.length > 0 ? allowedCountries : undefined,
       requiredTag,
       blockedTag,
@@ -361,6 +367,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       maxDiscountedItems: maxDiscountedItems ?? undefined,
       maxCartItems: maxCartItems ?? undefined,
       maxDiscountAmount: maxDiscountAmount ?? undefined,
+      useCompareAtPrice: useCompareAtPrice || undefined,
       allowedCountries: allowedCountries.length > 0 ? allowedCountries : undefined,
       blockedProductTypes: existing.blockedProductTypes ?? ["GWP"],
       requiredTag,
@@ -482,6 +489,7 @@ export default function SingleCodeDetailsPage() {
   const [landingPage, setLandingPage] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
   const [maxDiscountAmount, setMaxDiscountAmount] = useState(loaderData.maxDiscountAmount ? String(loaderData.maxDiscountAmount) : "");
+  const [useCompareAtPrice, setUseCompareAtPrice] = useState(loaderData.useCompareAtPrice);
 
   const isSaving = fetcher.state !== "idle";
   const result = fetcher.data as { error?: string; success?: boolean; deleted?: boolean; eligibilityWarning?: string | null; usageReset?: boolean } | undefined;
@@ -540,6 +548,7 @@ export default function SingleCodeDetailsPage() {
     form.set("usesPerCustomerLimit", usesPerCustomerLimit);
     form.set("maxCartItems", maxCartItems);
     form.set("maxDiscountAmount", maxDiscountAmount);
+    form.set("useCompareAtPrice", useCompareAtPrice ? "1" : "0");
     fetcher.submit(form, { method: "post" });
   };
 
@@ -748,6 +757,12 @@ export default function SingleCodeDetailsPage() {
                 ) : (
                   <UpgradeNote feature="discountCap" />
                 )}
+                <s-checkbox
+                  label="Take the percentage off the compare-at price when there is one"
+                  checked={useCompareAtPrice}
+                  onChange={(e: { target: { checked: boolean } }) => setUseCompareAtPrice(e.target.checked)}
+                  details="For stores whose market catalogs already reduce prices. On an item with a compare-at (original) price, the discount is worked out so the customer pays that percentage less than the original price, not less than the sale price. Items with no compare-at price get the plain percentage. Can't be combined with a maximum discount per order."
+                />
               </>
             ) : (
               <s-number-field

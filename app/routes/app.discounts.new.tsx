@@ -23,6 +23,7 @@ import { checkCodeQuota, getPlanFeatures } from "../billing.server";
 import { isFeatureBlocked, featureBlockedMessage, type PlanFeature } from "../billing";
 import { applyEligibility, listSegments } from "../eligibility.server";
 import { parseMaxDiscountAmount } from "../discount-cap";
+import { parseUseCompareAtPrice } from "../compare-at";
 import { getShopCurrencyCode, getShopTimeZone } from "../shop.server";
 import { endOfDayIso } from "../dates";
 import { shouldRequestReviewAfterCreation } from "../review-prompt";
@@ -74,6 +75,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const capResult = parseMaxDiscountAmount(String(formData.get("maxDiscountAmount") || ""), discountType);
     if ("error" in capResult) return { error: capResult.error };
     const maxDiscountAmount = capResult.amount;
+    const compareAtResult = parseUseCompareAtPrice(String(formData.get("useCompareAtPrice") || ""), discountType, maxDiscountAmount !== null);
+    if ("error" in compareAtResult) return { error: compareAtResult.error };
+    const useCompareAtPrice = compareAtResult.value;
     const countriesResult = parseAllowedCountries(String(formData.get("allowedCountries") || ""));
     if ("error" in countriesResult) return { error: countriesResult.error };
     const allowedCountries = countriesResult.countries;
@@ -262,6 +266,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         oncePerOrder,
         ...(maxDiscountedItems !== null ? { maxDiscountedItems } : {}),
         ...(maxDiscountAmount !== null ? { maxDiscountAmount } : {}),
+        ...(useCompareAtPrice ? { useCompareAtPrice } : {}),
         ...(allowedCountries.length > 0 ? { allowedCountries } : {}),
         blockedProductTypes,
       }),
@@ -376,6 +381,7 @@ export default function CreateBulkDiscount() {
   const [oncePerOrder, setOncePerOrder] = useState(true);
   const [maxDiscountedItems, setMaxDiscountedItems] = useState("");
   const [maxDiscountAmount, setMaxDiscountAmount] = useState("");
+  const [useCompareAtPrice, setUseCompareAtPrice] = useState(false);
   const [allowedCountries, setAllowedCountries] = useState<string[]>([]);
   const [eligibilityMode, setEligibilityMode] = useState<"all" | "tags" | "segment">("all");
   const [requiredTag, setRequiredTag] = useState("");
@@ -466,6 +472,7 @@ export default function CreateBulkDiscount() {
     formData.set("oncePerOrder", oncePerOrder ? "1" : "0");
     formData.set("maxDiscountedItems", maxDiscountedItems);
     formData.set("maxDiscountAmount", maxDiscountAmount);
+    formData.set("useCompareAtPrice", useCompareAtPrice ? "1" : "0");
     formData.set("allowedCountries", JSON.stringify(allowedCountries));
     formData.set("codeMode", codeMode);
     formData.set("endsAt", endsAt);
@@ -493,7 +500,7 @@ export default function CreateBulkDiscount() {
       formData.set("productIds", JSON.stringify([]));
     }
     fetcher.submit(formData, { method: "POST", encType: "multipart/form-data" });
-  }, [fetcher, title, discountType, percentage, fixedAmount, oncePerOrder, maxDiscountedItems, maxDiscountAmount, allowedCountries, endsAt, usageLimitOne, oncePerCustomer, combinesWithProduct, combinesWithOrder, combinesWithShipping, eligibilityMode, requiredTag, blockedTag, selectedSegmentId, codeMode, csvFile, prefix, codeCount, codeLength, selectionType, selectedItems]);
+  }, [fetcher, title, discountType, percentage, fixedAmount, oncePerOrder, maxDiscountedItems, maxDiscountAmount, useCompareAtPrice, allowedCountries, endsAt, usageLimitOne, oncePerCustomer, combinesWithProduct, combinesWithOrder, combinesWithShipping, eligibilityMode, requiredTag, blockedTag, selectedSegmentId, codeMode, csvFile, prefix, codeCount, codeLength, selectionType, selectedItems]);
 
   const handleReset = useCallback(() => {
     setTitle("Bulk Discount");
@@ -653,6 +660,12 @@ export default function CreateBulkDiscount() {
               ) : (
                 <UpgradeNote feature="discountCap" />
               )}
+              <s-checkbox
+                label="Take the percentage off the compare-at price when there is one"
+                checked={useCompareAtPrice}
+                onChange={(e: { target: { checked: boolean } }) => setUseCompareAtPrice(e.target.checked)}
+                details="For stores whose market catalogs already reduce prices. On an item with a compare-at (original) price, the discount is worked out so the customer pays that percentage less than the original price, not less than the sale price. Items with no compare-at price get the plain percentage. Can't be combined with a maximum discount per order."
+              />
             </>
           ) : (
             <s-number-field

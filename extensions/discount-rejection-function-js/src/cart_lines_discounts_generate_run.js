@@ -18,7 +18,7 @@ export function cartLinesDiscountsGenerateRun(input) {
     return { operations: [] };
   }
 
-  const { productIds, liveCollectionIds, percentage, fixedAmount, discountType, oncePerOrder, maxDiscountedItems, maxDiscountAmount, maxCartItems, allowedCountries, blockedProductTypes, blockedCustomerIds, usageCappedCustomerIds } = config;
+  const { productIds, liveCollectionIds, percentage, fixedAmount, discountType, oncePerOrder, maxDiscountedItems, maxDiscountAmount, maxCartItems, allowedCountries, blockedProductTypes, blockedCustomerIds, usageCappedCustomerIds, useCompareAtPrice } = config;
 
   const rejectableCodes = () =>
     (input.enteredDiscountCodes ?? []).filter((c) => c.rejectable).map((c) => ({ code: c.code }));
@@ -188,6 +188,38 @@ export function cartLinesDiscountsGenerateRun(input) {
     }
   } else {
     targets = eligibleLines.map((line) => ({ cartLine: { id: line.id } }));
+  }
+
+  // Optional: take the percentage off the line's compare-at ("original") price instead of its current
+  // price, for stores whose market catalogs already reduce prices. A line with a compare-at price above
+  // its current price gets a flat amount off, worked out so the buyer ends up paying
+  // compareAt * (1 - percentage/100); that is the current price minus that figure. A line with no
+  // compare-at price gets the plain percentage, and a line already priced at or below the target gets
+  // nothing, so the buyer never pays more than the current price. Each line has its own amount, so every
+  // targeted line is its own candidate. The cap on a percentage discount isn't combined with this
+  // (the forms refuse the pair), so it is not applied here.
+  if (!isFixedAmount && useCompareAtPrice === true) {
+    const pct = Number(percentage);
+    const lineById = new Map(input.cart.lines.map((line) => [line.id, line]));
+    const candidates = [];
+    for (const target of targets) {
+      const line = lineById.get(target.cartLine.id);
+      const price = parseFloat(line.cost.amountPerQuantity.amount);
+      const compareAt = parseFloat(line.cost.compareAtAmountPerQuantity?.amount);
+      if (!Number.isFinite(compareAt) || compareAt <= price) {
+        candidates.push({ message: pct + "% off", targets: [target], value: { percentage: { value: pct } } });
+        continue;
+      }
+      const perItem = Math.round((price - compareAt * (1 - pct / 100)) * 100) / 100;
+      if (perItem <= 0) continue;
+      candidates.push({
+        message: pct + "% off the original price",
+        targets: [target],
+        value: { fixedAmount: { amount: perItem, appliesToEachItem: true } },
+      });
+    }
+    if (candidates.length === 0) return { operations: [] };
+    return { operations: [{ productDiscountsAdd: { candidates, selectionStrategy: "ALL" } }] };
   }
 
   let value = isFixedAmount

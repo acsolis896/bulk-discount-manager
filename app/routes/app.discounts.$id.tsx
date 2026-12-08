@@ -9,6 +9,7 @@ import { numericInputHandler } from "../numeric-input";
 import { CSV_TOO_LARGE_ERROR, MAX_CSV_BYTES } from "../csv-upload";
 import { checkCodeQuota } from "../billing.server";
 import { countryName } from "../countries";
+import { parseUseCompareAtPrice } from "../compare-at";
 import { useCountryRestrictionEnabled } from "../feature-flags";
 import { saveFunctionConfig, configSizeProblem, configByteLength, configTooLargeForFunction, splitCollections, expandCollectionProducts } from "../function-config.server";
 import { CardTitle } from "../components/CardTitle";
@@ -195,6 +196,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     let oncePerOrder = true;
     let maxDiscountedItems: number | null = null;
     let maxDiscountAmount: number | null = null;
+    let useCompareAtPrice = false;
     let allowedCountries: string[] = [];
     let hasLiveCollections = false;
     try {
@@ -208,6 +210,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
         oncePerOrder = cfg.oncePerOrder !== false;
         maxDiscountedItems = Number.isInteger(cfg.maxDiscountedItems) && cfg.maxDiscountedItems > 0 ? cfg.maxDiscountedItems : null;
         maxDiscountAmount = typeof cfg.maxDiscountAmount === "number" && cfg.maxDiscountAmount > 0 ? cfg.maxDiscountAmount : null;
+        useCompareAtPrice = cfg.useCompareAtPrice === true;
         allowedCountries = Array.isArray(cfg.allowedCountries) ? cfg.allowedCountries : [];
         hasLiveCollections = Array.isArray(cfg.liveCollectionIds) && cfg.liveCollectionIds.length > 0;
       }
@@ -250,7 +253,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     const timeZone = await getShopTimeZone(admin);
     const storeUrl = await getShopPrimaryUrl(admin);
     const currencyCode = await getShopCurrencyCode(admin);
-    return { timeZone, storeUrl, numericId, title, shop, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, maxDiscountAmount, currencyCode, allowedCountries, codes: allCodes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error: null as string | null };
+    return { timeZone, storeUrl, numericId, title, shop, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, maxDiscountAmount, useCompareAtPrice, currencyCode, allowedCountries, codes: allCodes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error: null as string | null };
   } catch (err: unknown) {
     return {
       numericId: params.id,
@@ -266,6 +269,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       maxDiscountAmount: null as number | null,
       currencyCode: "",
       allowedCountries: [] as string[],
+      useCompareAtPrice: false,
       codes: [] as RedeemCode[],
       totalCount: 0,
       usedCount: 0,
@@ -448,6 +452,45 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     return { combinationsUpdated: true };
   }
 
+  if (intent === "updateCompareAt") {
+    // Read the saved settings so everything else in them is kept as it is.
+    const existing = await admin.graphql(
+      `#graphql
+      query GetMeta($id: ID!) {
+        discountNode(id: $id) {
+          metafield(namespace: "$app", key: "function-configuration") { value }
+        }
+      }`,
+      { variables: { id: gid } }
+    );
+    const existingData = await existing.json();
+    let existingConfig: Record<string, unknown> = {};
+    try {
+      const raw = existingData.data?.discountNode?.metafield?.value;
+      if (raw) existingConfig = JSON.parse(raw);
+    } catch { /* empty */ }
+    if (Object.keys(existingConfig).length === 0) {
+      return { compareAtError: "This set has no saved settings to update." };
+    }
+
+    const discountType = existingConfig.discountType === "fixedAmount" ? "fixedAmount" : "percentage";
+    const hasCap = typeof existingConfig.maxDiscountAmount === "number" && existingConfig.maxDiscountAmount > 0;
+    const compareAtResult = parseUseCompareAtPrice(String(formData.get("useCompareAtPrice") || ""), discountType, hasCap);
+    if ("error" in compareAtResult) return { compareAtError: compareAtResult.error };
+
+    const { useCompareAtPrice: _previous, ...rest } = existingConfig;
+    const newConfig = compareAtResult.value ? { ...rest, useCompareAtPrice: true } : rest;
+    const saved = await saveFunctionConfig(admin, {
+      ownerId: gid,
+      readId: gid,
+      value: JSON.stringify(newConfig),
+    });
+    if (!saved.ok) {
+      return { compareAtError: `Couldn't save the updated settings: ${saved.message}. Please try again.` };
+    }
+    return { compareAtUpdated: true };
+  }
+
   if (intent === "updateItems") {
     const productIds: string[] = JSON.parse(formData.get("productIds") as string ?? "[]");
     const collectionIds: string[] = JSON.parse(formData.get("collectionIds") as string ?? "[]");
@@ -576,7 +619,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
 export default function DiscountDetails() {
   const countryRestrictionEnabled = useCountryRestrictionEnabled();
-  const { timeZone, storeUrl, title, numericId, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, maxDiscountAmount, currencyCode, allowedCountries, codes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error } = useLoaderData<typeof loader>();
+  const { timeZone, storeUrl, title, numericId, status, startsAt, usageLimit, appliesOncePerCustomer, combinesWith, oncePerOrder, maxDiscountedItems, maxDiscountAmount, useCompareAtPrice, currencyCode, allowedCountries, codes, totalCount, usedCount, preUsedCodes, codeDates, codePerformance, inferredPrefix, inferredCodeLength, eligibleProducts, eligibleProductIds, eligibleCollections, eligibleCollectionIds, discountType, percentage, fixedAmount, endsAt, configMissing, configTooLarge, configNeedsResave, error } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   // In-app links add ?from=app; without it the set was opened from Shopify's Discounts tab.
   const [searchParams] = useSearchParams();
@@ -623,6 +666,15 @@ export default function DiscountDetails() {
     form.append("combinesWithProduct", comboChoices.product ? "1" : "0");
     form.append("combinesWithOrder", comboChoices.order ? "1" : "0");
     form.append("combinesWithShipping", comboChoices.shipping ? "1" : "0");
+    fetcher.submit(form, { method: "post" });
+  };
+
+  const [compareAtChoice, setCompareAtChoice] = useState(useCompareAtPrice);
+
+  const handleUpdateCompareAt = () => {
+    const form = new FormData();
+    form.append("intent", "updateCompareAt");
+    form.append("useCompareAtPrice", compareAtChoice ? "1" : "0");
     fetcher.submit(form, { method: "post" });
   };
 
@@ -801,6 +853,7 @@ export default function DiscountDetails() {
     ...(discountType === "percentage" && maxDiscountAmount
       ? [`Discount capped at ${maxDiscountAmount}${currencyCode ? ` ${currencyCode}` : ""} per order`]
       : []),
+    ...(discountType === "percentage" && useCompareAtPrice ? ["Percentage is taken off the compare-at price when there is one"] : []),
     oncePerOrder
       ? "Applies to the highest-priced eligible item in the cart only"
       : maxDiscountedItems
@@ -1307,6 +1360,35 @@ export default function DiscountDetails() {
               </div>
             </s-stack>
           </s-section>
+
+          {discountType === "percentage" && (
+            <s-section>
+              <CardTitle>Compare-at price</CardTitle>
+              <s-stack direction="block" gap="small">
+                {(fetcher.data as { compareAtUpdated?: boolean })?.compareAtUpdated && (
+                  <s-banner tone="success">
+                    <s-paragraph>Pricing setting updated.</s-paragraph>
+                  </s-banner>
+                )}
+                {(fetcher.data as { compareAtError?: string })?.compareAtError && (
+                  <s-banner tone="critical">
+                    <s-paragraph>{(fetcher.data as { compareAtError: string }).compareAtError}</s-paragraph>
+                  </s-banner>
+                )}
+                <s-checkbox
+                  label="Take the percentage off the compare-at price when there is one"
+                  checked={compareAtChoice}
+                  onChange={(e: { target: { checked: boolean } }) => setCompareAtChoice(e.target.checked)}
+                  details="For stores whose market catalogs already reduce prices. On an item with a compare-at (original) price, the discount is worked out so the customer pays that percentage less than the original price, not less than the sale price. Items with no compare-at price get the plain percentage. Can't be combined with a maximum discount per order."
+                />
+                <div>
+                  <s-button variant="primary" onClick={handleUpdateCompareAt} disabled={fetcher.state !== "idle"}>
+                    {fetcher.state !== "idle" ? "Saving…" : "Update pricing"}
+                  </s-button>
+                </div>
+              </s-stack>
+            </s-section>
+          )}
 
           <s-section>
             <CardTitle>Eligible items</CardTitle>

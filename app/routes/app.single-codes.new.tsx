@@ -16,6 +16,7 @@ import { UpgradeNote } from "../components/UpgradeNote";
 import { CardTitle } from "../components/CardTitle";
 import { FormStyles } from "../components/FormStyles";
 import { parseAllowedCountries } from "../countries";
+import { parseUseCompareAtPrice } from "../compare-at";
 import { checkReusableQuota, getPlanFeatures } from "../billing.server";
 import { isFeatureBlocked, featureBlockedMessage, type PlanFeature } from "../billing";
 import { applyEligibility, listSegments } from "../eligibility.server";
@@ -70,6 +71,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { error: "Maximum discount amount must be greater than 0." };
   }
   const maxDiscountAmount = parsedMaxDiscountAmount !== null ? Math.round(parsedMaxDiscountAmount * 100) / 100 : null;
+  const compareAtResult = parseUseCompareAtPrice(String(formData.get("useCompareAtPrice") || ""), discountType, maxDiscountAmount !== null);
+  if ("error" in compareAtResult) return { error: compareAtResult.error };
+  const useCompareAtPrice = compareAtResult.value;
   const eligibilityMode = (["all", "tags", "segment"] as const).includes(String(formData.get("eligibilityMode")) as "all" | "tags" | "segment")
     ? (String(formData.get("eligibilityMode")) as "all" | "tags" | "segment")
     : "all";
@@ -196,6 +200,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     oncePerOrder,
     ...(maxDiscountedItems !== null ? { maxDiscountedItems } : {}),
     ...(maxDiscountAmount !== null ? { maxDiscountAmount } : {}),
+    ...(useCompareAtPrice ? { useCompareAtPrice } : {}),
     ...(maxCartItems !== null ? { maxCartItems } : {}),
     ...(allowedCountries.length > 0 ? { allowedCountries } : {}),
     blockedProductTypes,
@@ -321,6 +326,7 @@ export default function NewSingleCodePage() {
   const [usesPerCustomerLimit, setUsesPerCustomerLimit] = useState("");
   const [maxCartItems, setMaxCartItems] = useState("");
   const [maxDiscountAmount, setMaxDiscountAmount] = useState("");
+  const [useCompareAtPrice, setUseCompareAtPrice] = useState(false);
   const [eligibilityMode, setEligibilityMode] = useState<"all" | "tags" | "segment">("all");
   const [requiredTag, setRequiredTag] = useState("");
   const [blockedTag, setBlockedTag] = useState("");
@@ -391,6 +397,7 @@ export default function NewSingleCodePage() {
     form.set("usesPerCustomerLimit", usesPerCustomerLimit);
     form.set("maxCartItems", maxCartItems);
     form.set("maxDiscountAmount", maxDiscountAmount);
+    form.set("useCompareAtPrice", useCompareAtPrice ? "1" : "0");
     form.set("eligibilityMode", eligibilityMode);
     form.set("requiredTag", requiredTag);
     form.set("blockedTag", blockedTag);
@@ -485,6 +492,12 @@ export default function NewSingleCodePage() {
               ) : (
                 <UpgradeNote feature="discountCap" />
               )}
+              <s-checkbox
+                label="Take the percentage off the compare-at price when there is one"
+                checked={useCompareAtPrice}
+                onChange={(e: { target: { checked: boolean } }) => setUseCompareAtPrice(e.target.checked)}
+                details="For stores whose market catalogs already reduce prices. On an item with a compare-at (original) price, the discount is worked out so the customer pays that percentage less than the original price, not less than the sale price. Items with no compare-at price get the plain percentage. Can't be combined with a maximum discount per order."
+              />
             </>
           ) : (
             <s-number-field
