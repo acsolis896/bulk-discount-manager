@@ -10,6 +10,7 @@ import { CSV_TOO_LARGE_ERROR, MAX_CSV_BYTES } from "../csv-upload";
 import { checkCodeQuota } from "../billing.server";
 import { countryName } from "../countries";
 import { parseUseCompareAtPrice } from "../compare-at";
+import { parseDiscountValue } from "../discount-value";
 import { useCountryRestrictionEnabled } from "../feature-flags";
 import { saveFunctionConfig, configSizeProblem, configByteLength, configTooLargeForFunction, splitCollections, expandCollectionProducts } from "../function-config.server";
 import { CardTitle } from "../components/CardTitle";
@@ -452,6 +453,46 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     return { combinationsUpdated: true };
   }
 
+  if (intent === "updateValue") {
+    // Read the saved settings so everything else in them is kept as it is.
+    const existing = await admin.graphql(
+      `#graphql
+      query GetMeta($id: ID!) {
+        discountNode(id: $id) {
+          metafield(namespace: "$app", key: "function-configuration") { value }
+        }
+      }`,
+      { variables: { id: gid } }
+    );
+    const existingData = await existing.json();
+    let existingConfig: Record<string, unknown> = {};
+    try {
+      const raw = existingData.data?.discountNode?.metafield?.value;
+      if (raw) existingConfig = JSON.parse(raw);
+    } catch { /* empty */ }
+    if (Object.keys(existingConfig).length === 0) {
+      return { valueError: "This set has no saved settings to update." };
+    }
+
+    // The type stays as it was; only its number changes.
+    const discountType = existingConfig.discountType === "fixedAmount" ? "fixedAmount" : "percentage";
+    const valueResult = parseDiscountValue(String(formData.get("value") ?? ""), discountType);
+    if ("error" in valueResult) return { valueError: valueResult.error };
+
+    const newConfig = discountType === "fixedAmount"
+      ? { ...existingConfig, fixedAmount: valueResult.value }
+      : { ...existingConfig, percentage: valueResult.value };
+    const saved = await saveFunctionConfig(admin, {
+      ownerId: gid,
+      readId: gid,
+      value: JSON.stringify(newConfig),
+    });
+    if (!saved.ok) {
+      return { valueError: `Couldn't save the updated settings: ${saved.message}. Please try again.` };
+    }
+    return { valueUpdated: true };
+  }
+
   if (intent === "updateCompareAt") {
     // Read the saved settings so everything else in them is kept as it is.
     const existing = await admin.graphql(
@@ -666,6 +707,15 @@ export default function DiscountDetails() {
     form.append("combinesWithProduct", comboChoices.product ? "1" : "0");
     form.append("combinesWithOrder", comboChoices.order ? "1" : "0");
     form.append("combinesWithShipping", comboChoices.shipping ? "1" : "0");
+    fetcher.submit(form, { method: "post" });
+  };
+
+  const [valueInput, setValueInput] = useState(String((discountType === "fixedAmount" ? fixedAmount : percentage) ?? ""));
+
+  const handleUpdateValue = () => {
+    const form = new FormData();
+    form.append("intent", "updateValue");
+    form.append("value", valueInput);
     fetcher.submit(form, { method: "post" });
   };
 
@@ -1319,6 +1369,38 @@ export default function DiscountDetails() {
               <div>
                 <s-button variant="primary" onClick={handleUpdateEndsAt} disabled={fetcher.state !== "idle"}>
                   {fetcher.state !== "idle" ? "Saving…" : "Update expiration"}
+                </s-button>
+              </div>
+            </s-stack>
+          </s-section>
+
+          <s-section>
+            <CardTitle>Discount value</CardTitle>
+            <s-stack direction="block" gap="small">
+              {(fetcher.data as { valueUpdated?: boolean })?.valueUpdated && (
+                <s-banner tone="success">
+                  <s-paragraph>Discount value updated. It applies to the next checkout.</s-paragraph>
+                </s-banner>
+              )}
+              {(fetcher.data as { valueError?: string })?.valueError && (
+                <s-banner tone="critical">
+                  <s-paragraph>{(fetcher.data as { valueError: string }).valueError}</s-paragraph>
+                </s-banner>
+              )}
+              <s-number-field
+                label={discountType === "fixedAmount" ? "Amount off" : "Percentage off"}
+                inputMode="decimal"
+                value={valueInput}
+                min={discountType === "fixedAmount" ? 0.01 : 1}
+                max={discountType === "fixedAmount" ? undefined : 100}
+                step={discountType === "fixedAmount" ? 0.01 : undefined}
+                {...(discountType === "fixedAmount" ? { prefix: "$" } : { suffix: "%" })}
+                details="Applies to every code in this set, including codes that were already shared. Codes that have been used stay used."
+                onInput={numericInputHandler("decimal", setValueInput)}
+              />
+              <div>
+                <s-button variant="primary" onClick={handleUpdateValue} disabled={fetcher.state !== "idle"}>
+                  {fetcher.state !== "idle" ? "Saving…" : "Update value"}
                 </s-button>
               </div>
             </s-stack>

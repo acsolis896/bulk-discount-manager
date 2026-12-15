@@ -79,7 +79,12 @@ export function HelpContent() {
           </li>
           <li>Create the set.</li>
         </ol>
-        <p>Each code works once. The set&apos;s page shows how many codes have been used.</p>
+        <p>
+          Each code works once. The set&apos;s page shows how many codes have been used. Later, on that page, you can
+          change the set&apos;s discount value (the percentage or amount, not the type), its items, expiration and
+          combinations, and add more codes. A new value applies to every code in the set, including ones you&apos;ve
+          already shared.
+        </p>
       </details>
 
       <details>
