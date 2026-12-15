@@ -1374,6 +1374,7 @@ export default function DiscountDetails() {
             </s-stack>
           </s-section>
 
+          {!configMissing && (
           <s-section>
             <CardTitle>Discount value</CardTitle>
             <s-stack direction="block" gap="small">
@@ -1405,6 +1406,7 @@ export default function DiscountDetails() {
               </div>
             </s-stack>
           </s-section>
+          )}
 
           <s-section>
             <CardTitle>Combinations</CardTitle>
@@ -1443,7 +1445,7 @@ export default function DiscountDetails() {
             </s-stack>
           </s-section>
 
-          {discountType === "percentage" && (
+          {!configMissing && discountType === "percentage" && (
             <s-section>
               <CardTitle>Compare-at price</CardTitle>
               <s-stack direction="block" gap="small">
