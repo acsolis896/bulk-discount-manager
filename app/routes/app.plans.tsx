@@ -2,8 +2,12 @@ import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { FEATURE_LOCKS_ENABLED, PLAN_LIMITS, type PlanTier } from "../billing";
+import { FEATURE_LOCKS_ENABLED, PLAN_LIMITS, blockedTypeLimitFor, type PlanTier } from "../billing";
 import { getPlanUsage } from "../billing.server";
+import db from "../db.server";
+import { getRecentCodeStats } from "../home-stats.server";
+import { formatMoney } from "../home-stats";
+import { buildUsageRows, upgradePrompt } from "../plan-usage";
 import { CardTitle } from "../components/CardTitle";
 import { FormStyles } from "../components/FormStyles";
 
@@ -20,7 +24,22 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // A private plan (e.g. "Multi-store Pro") maps to a standard tier for its
   // limits but has its own price, so don't show it as the public tier.
   const isCustomPlan = usage.planName !== null && usage.planName.trim().toLowerCase() !== usage.tier.toLowerCase();
-  return { ...usage, pricingUrl, isCustomPlan };
+  const blockedUsed = await db.blockedProductType.count({ where: { shop: session.shop } });
+  const blockedLimit = blockedTypeLimitFor(usage.tier);
+
+  // The same last-30-days figures as the Home page. A failure here must not break the Plans page.
+  let recent: { orders: number; sales: string | null } | null = null;
+  try {
+    const stats = await getRecentCodeStats(session.shop);
+    recent = {
+      orders: stats.orders,
+      sales: stats.sales[0] ? formatMoney(stats.sales[0].total, stats.sales[0].currency) : null,
+    };
+  } catch (error) {
+    console.error("Failed to load recent code stats for the Plans page", error);
+  }
+
+  return { ...usage, pricingUrl, isCustomPlan, blockedUsed, blockedLimit, recent };
 };
 
 const PRICES: Record<PlanTier, string> = {
@@ -54,29 +73,69 @@ function featuresFor(tier: PlanTier): string[] {
 
 const PLANS: PlanTier[] = ["Free", "Starter", "Pro"];
 
-const usageText = (used: number, limit: number | null, noun: string) =>
-  limit === null ? `Unlimited ${noun}` : `${used} / ${limit} ${noun} used`;
-
 export default function PlansPage() {
-  const { tier, bulkLimit, bulkUsed, reusableLimit, reusableUsed, pricingUrl, planName, isCustomPlan } =
+  const { tier, bulkLimit, bulkUsed, reusableLimit, reusableUsed, blockedUsed, blockedLimit, recent, pricingUrl, planName, isCustomPlan } =
     useLoaderData<typeof loader>();
+  const usageRows = buildUsageRows({ reusableUsed, reusableLimit, bulkUsed, bulkLimit, blockedUsed, blockedLimit });
+  const prompt = upgradePrompt(tier, usageRows);
 
   return (
     <s-page heading="Plans">
       <FormStyles />
+      {prompt && (
+        <s-banner tone={prompt.tone} heading={prompt.heading}>
+          <s-paragraph>{prompt.message}</s-paragraph>
+          <s-button slot="secondary-actions" href={pricingUrl} target="_top">
+            See the {prompt.nextTier} plan
+          </s-button>
+        </s-banner>
+      )}
       <s-section>
         <CardTitle>View or change plan</CardTitle>
         <s-stack direction="block" gap="base">
           <s-paragraph>
             You're on the <s-text emphasis="bold">{isCustomPlan ? planName : tier}</s-text> plan
-            {isCustomPlan ? ` (${tier} features)` : ""}.{" "}
-            {usageText(reusableUsed, reusableLimit, "reusable codes")}. {usageText(bulkUsed, bulkLimit, "active bulk codes")}.
+            {isCustomPlan ? ` (${tier} features)` : ""}.
           </s-paragraph>
           <div>
             <s-button href={pricingUrl} target="_top" variant="primary">
               Change plan
             </s-button>
           </div>
+        </s-stack>
+      </s-section>
+
+      <s-section>
+        <CardTitle>Your usage</CardTitle>
+        <s-stack direction="block" gap="base">
+          {usageRows.map((row) => (
+            <div key={row.key}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", marginBottom: "6px" }}>
+                <s-text>{row.label}</s-text>
+                <s-text emphasis="bold">
+                  {row.limit === null ? `${row.used.toLocaleString("en-US")} (unlimited)` : `${row.used.toLocaleString("en-US")} / ${row.limit.toLocaleString("en-US")}`}
+                </s-text>
+              </div>
+              {row.limit !== null && (
+                <div style={{ height: "8px", borderRadius: "4px", background: "#e1e3e5", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${Math.min(100, Math.round((row.used / row.limit) * 100))}%`,
+                      background: row.level === "at" ? "#d82c0d" : row.level === "near" ? "#b98900" : "#29845a",
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          ))}
+          {recent && (
+            <s-paragraph style={{ fontSize: "13px", color: "#6d7175" }}>
+              {recent.orders === 0
+                ? "No orders have used your codes in the last 30 days."
+                : `In the last 30 days, ${recent.orders.toLocaleString("en-US")} order${recent.orders === 1 ? "" : "s"} used your codes${recent.sales ? ` (${recent.sales} in sales)` : ""}.`}
+            </s-paragraph>
+          )}
         </s-stack>
       </s-section>
 
