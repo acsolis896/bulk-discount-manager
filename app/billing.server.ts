@@ -155,7 +155,9 @@ export async function getPlanUsage(
   admin: AdminApiContext,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   billing: any,
-  shop: string
+  shop: string,
+  // Pass a lookup that was already done, to avoid a second billing call.
+  knownPlan?: Awaited<ReturnType<typeof getCurrentPlan>>
 ): Promise<{
   tier: PlanTier;
   planName: string | null;
@@ -164,7 +166,7 @@ export async function getPlanUsage(
   reusableLimit: number | null;
   reusableUsed: number;
 }> {
-  const { tier, planName, limit: bulkLimit } = await getCurrentPlan(billing);
+  const { tier, planName, limit: bulkLimit } = knownPlan ?? (await getCurrentPlan(billing));
   const reusableLimit = reusableLimitFor(tier, shop);
   let reusable = await db.singleCodeDiscount.findMany({ where: { shop }, select: { discountId: true } });
   if (reusableLimit !== null && reusable.length >= reusableLimit) {

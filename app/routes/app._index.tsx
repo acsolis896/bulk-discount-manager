@@ -5,6 +5,9 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
+import { blockedTypeLimitFor } from "../billing";
+import { getCurrentPlan, getPlanUsage } from "../billing.server";
+import { buildUsageRows, quietLimitNotice } from "../plan-usage";
 import { getRecentCodeStats } from "../home-stats.server";
 import { formatMoney } from "../home-stats";
 import { CardTitle } from "../components/CardTitle";
@@ -19,7 +22,7 @@ import {
 } from "../review-prompt";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, billing, session } = await authenticate.admin(request);
 
   // Drives both the welcome banner and the "Getting started" checklist below —
   // asyncUsageCount tells us whether any code has actually been redeemed yet.
@@ -67,7 +70,32 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }
   }
 
-  return { isFirstVisit, checklist, showChecklist, stats };
+  // One quiet line for a Free store that has reached a plan limit (see quietLimitNotice). Not on the
+  // first visit or while setup is unfinished, and never allowed to break the Home page.
+  let limitNotice: string | null = null;
+  if (!isFirstVisit && checklist.every((c) => c.optional || c.done)) {
+    try {
+      const plan = await getCurrentPlan(billing);
+      if (plan.tier === "Free") {
+        const usage = await getPlanUsage(admin, billing, session.shop, plan);
+        limitNotice = quietLimitNotice(
+          plan.tier,
+          buildUsageRows({
+            reusableUsed: usage.reusableUsed,
+            reusableLimit: usage.reusableLimit,
+            bulkUsed: usage.bulkUsed,
+            bulkLimit: usage.bulkLimit,
+            blockedUsed: blockedTypeCount,
+            blockedLimit: blockedTypeLimitFor(plan.tier),
+          })
+        );
+      }
+    } catch (error) {
+      console.error("Failed to check plan usage for the Home page", error);
+    }
+  }
+
+  return { isFirstVisit, checklist, showChecklist, stats, limitNotice };
 };
 
 type Card = { href: string; title: string; description: string; icon: string };
@@ -167,7 +195,7 @@ const CONTACT_CARD: Card = {
 };
 
 export default function Home() {
-  const { isFirstVisit, checklist, showChecklist, stats } = useLoaderData<typeof loader>();
+  const { isFirstVisit, checklist, showChecklist, stats, limitNotice } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const shopify = useAppBridge();
   const reviewLog = useFetcher();
@@ -335,6 +363,12 @@ export default function Home() {
             </div>
           )}
         </s-section>
+      )}
+
+      {limitNotice && (
+        <s-paragraph style={{ fontSize: "13px", color: "#6d7175" }}>
+          {limitNotice} <s-link href="/app/plans">See plans</s-link>
+        </s-paragraph>
       )}
 
       <s-section>

@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { buildUsageRows, nextTier, upgradePrompt, usageLevel } from "./plan-usage";
+import { buildUsageRows, nextTier, quietLimitNotice, upgradePrompt, usageLevel } from "./plan-usage";
 
 const rows = (over: Partial<Parameters<typeof buildUsageRows>[0]> = {}) =>
   buildUsageRows({
@@ -81,5 +81,28 @@ describe("upgradePrompt", () => {
     // A goodwill allowance above Starter's 10 (say 12) is at its limit, but Starter's 10 is lower.
     const p = upgradePrompt("Free", rows({ reusableLimit: 12, reusableUsed: 12 }));
     expect(p).toBeNull();
+  });
+});
+
+describe("quietLimitNotice", () => {
+  test("a Free store at a limit gets one plain sentence", () => {
+    expect(quietLimitNotice("Free", rows({ reusableUsed: 2 }))).toBe("You're using all of your 2 reusable codes on the Free plan.");
+    expect(quietLimitNotice("Free", rows({ reusableUsed: 2, bulkUsed: 50 }))).toBe(
+      "You're using all of your 2 reusable codes and 50 active bulk codes on the Free plan."
+    );
+  });
+
+  test("nothing when merely close to a limit, or with room to spare", () => {
+    expect(quietLimitNotice("Free", rows({ bulkUsed: 45 }))).toBeNull();
+    expect(quietLimitNotice("Free", rows())).toBeNull();
+  });
+
+  test("nothing on a paid plan, even at a limit", () => {
+    expect(quietLimitNotice("Starter", rows({ reusableLimit: 10, reusableUsed: 10 }))).toBeNull();
+    expect(quietLimitNotice("Pro", rows({ reusableLimit: null, reusableUsed: 500 }))).toBeNull();
+  });
+
+  test("nothing when the next plan wouldn't raise the limit that was hit", () => {
+    expect(quietLimitNotice("Free", rows({ reusableLimit: 12, reusableUsed: 12 }))).toBeNull();
   });
 });
