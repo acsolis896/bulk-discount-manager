@@ -362,13 +362,12 @@ export default function Home() {
               )}
             </div>
           )}
+          {limitNotice && (
+            <div style={{ fontSize: "13px", color: "#6d7175", marginTop: "16px" }}>
+              {limitNotice} <s-link href="/app/plans">See plans</s-link>
+            </div>
+          )}
         </s-section>
-      )}
-
-      {limitNotice && (
-        <s-paragraph style={{ fontSize: "13px", color: "#6d7175" }}>
-          {limitNotice} <s-link href="/app/plans">See plans</s-link>
-        </s-paragraph>
       )}
 
       <s-section>
