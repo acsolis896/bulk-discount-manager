@@ -31,9 +31,13 @@ export function normalizeReviewResultCode(code: unknown): ReviewResultCode {
   return (REVIEW_RESULT_CODES as readonly string[]).includes(String(code)) ? (code as ReviewResultCode) : "unknown";
 }
 
-/** The merchant has seen the app work: past setup, and at least REVIEW_MIN_ORDERS orders in the last 30 days. */
-export function isReviewWin(args: { isFirstVisit: boolean; showChecklist: boolean; orders: number }): boolean {
-  return !args.isFirstVisit && !args.showChecklist && args.orders >= REVIEW_MIN_ORDERS;
+/**
+ * The merchant has seen the app work: past setup, and at least REVIEW_MIN_ORDERS orders in the last 30
+ * days. `setupDone` is whether the required setup steps are complete, not whether the Getting started
+ * card happens to be showing (a test setting can keep that card on the page).
+ */
+export function isReviewWin(args: { isFirstVisit: boolean; setupDone: boolean; orders: number }): boolean {
+  return !args.isFirstVisit && args.setupDone && args.orders >= REVIEW_MIN_ORDERS;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

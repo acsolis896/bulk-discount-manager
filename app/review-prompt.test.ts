@@ -11,15 +11,15 @@ const DAY = 24 * 60 * 60 * 1000;
 
 describe("isReviewWin", () => {
   test("needs a finished setup and enough recent orders", () => {
-    expect(isReviewWin({ isFirstVisit: false, showChecklist: false, orders: REVIEW_MIN_ORDERS })).toBe(true);
-    expect(isReviewWin({ isFirstVisit: false, showChecklist: false, orders: 50 })).toBe(true);
+    expect(isReviewWin({ isFirstVisit: false, setupDone: true, orders: REVIEW_MIN_ORDERS })).toBe(true);
+    expect(isReviewWin({ isFirstVisit: false, setupDone: true, orders: 50 })).toBe(true);
   });
 
   test("not on the first visit, while setup is unfinished, or with too few orders", () => {
-    expect(isReviewWin({ isFirstVisit: true, showChecklist: false, orders: 10 })).toBe(false);
-    expect(isReviewWin({ isFirstVisit: false, showChecklist: true, orders: 10 })).toBe(false);
-    expect(isReviewWin({ isFirstVisit: false, showChecklist: false, orders: REVIEW_MIN_ORDERS - 1 })).toBe(false);
-    expect(isReviewWin({ isFirstVisit: false, showChecklist: false, orders: 0 })).toBe(false);
+    expect(isReviewWin({ isFirstVisit: true, setupDone: true, orders: 10 })).toBe(false);
+    expect(isReviewWin({ isFirstVisit: false, setupDone: false, orders: 10 })).toBe(false);
+    expect(isReviewWin({ isFirstVisit: false, setupDone: true, orders: REVIEW_MIN_ORDERS - 1 })).toBe(false);
+    expect(isReviewWin({ isFirstVisit: false, setupDone: true, orders: 0 })).toBe(false);
   });
 });
 

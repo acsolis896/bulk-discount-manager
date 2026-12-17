@@ -177,8 +177,9 @@ export default function Home() {
   // button. Shopify decides whether the modal actually shows; its answer is logged either way, so we
   // can see whether merchants are getting the ask.
   const orderCount = stats?.orders ?? 0;
+  const setupDone = checklist.every((step) => step.optional || step.done);
   useEffect(() => {
-    if (!isReviewWin({ isFirstVisit, showChecklist, orders: orderCount })) return;
+    if (!isReviewWin({ isFirstVisit, setupDone, orders: orderCount })) return;
     const notBefore = readReviewNotBefore();
     if (notBefore === "unavailable" || !reviewAttemptDue(notBefore, Date.now())) return;
     const timer = setTimeout(async () => {
@@ -197,7 +198,7 @@ export default function Home() {
     return () => clearTimeout(timer);
     // reviewLog is a new object every render and isn't needed to decide whether to ask.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFirstVisit, showChecklist, orderCount, shopify]);
+  }, [isFirstVisit, setupDone, orderCount, shopify]);
 
   // Every use case has the same shape (icon and title, a sentence, buttons pinned to the bottom), and
   // the grid stretches the boxes to one height, so a longer sentence doesn't make one box lopsided.
