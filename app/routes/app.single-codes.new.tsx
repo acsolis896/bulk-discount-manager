@@ -20,7 +20,6 @@ import { parseUseCompareAtPrice } from "../compare-at";
 import { checkReusableQuota, getPlanFeatures } from "../billing.server";
 import { isFeatureBlocked, featureBlockedMessage, type PlanFeature } from "../billing";
 import { applyEligibility, listSegments } from "../eligibility.server";
-import { shouldRequestReviewAfterCreation } from "../review-prompt";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session, billing } = await authenticate.admin(request);
@@ -346,12 +345,9 @@ export default function NewSingleCodePage() {
 
   useEffect(() => {
     if (result?.success && result.numericId && !result.eligibilityWarning) {
-      if (shouldRequestReviewAfterCreation()) {
-        shopify.reviews.request().catch(() => {});
-      }
       navigate(`/app/single-codes/${result.numericId}`);
     }
-  }, [result, navigate, shopify]);
+  }, [result, navigate]);
 
   const handlePickProducts = useCallback(async () => {
     const selected = await shopify.resourcePicker({

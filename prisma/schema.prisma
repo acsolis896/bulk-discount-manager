@@ -117,6 +117,17 @@ model PersonalDataAccessLog {
   @@index([createdAt])
 }
 
+// What Shopify's review modal answered when the app asked for a review (see app/review-prompt.ts):
+// "success", or the reason it wasn't shown. Shop and outcome only, no customer data.
+model ReviewPromptLog {
+  id        String   @id @default(cuid())
+  shop      String
+  code      String
+  createdAt DateTime @default(now())
+
+  @@index([shop, createdAt])
+}
+
 model Session {
   id            String    @id
   shop          String

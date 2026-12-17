@@ -1,5 +1,7 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useNavigate } from "react-router";
+import { useEffect } from "react";
+import { useFetcher, useLoaderData, useNavigate } from "react-router";
+import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import db from "../db.server";
@@ -7,6 +9,14 @@ import { getRecentCodeStats } from "../home-stats.server";
 import { formatMoney } from "../home-stats";
 import { CardTitle } from "../components/CardTitle";
 import { FormStyles } from "../components/FormStyles";
+import {
+  REVIEW_SHOW_DELAY_MS,
+  isReviewWin,
+  normalizeReviewResultCode,
+  readReviewNotBefore,
+  reviewAttemptDue,
+  saveReviewNotBefore,
+} from "../review-prompt";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -159,6 +169,35 @@ const CONTACT_CARD: Card = {
 export default function Home() {
   const { isFirstVisit, checklist, showChecklist, stats } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
+  const shopify = useAppBridge();
+  const reviewLog = useFetcher();
+
+  // Ask for a review (Shopify's own modal) once the merchant has seen the app work: past setup, and
+  // with enough recent orders on the "Last 30 days" card below. Not on the first visit and not from a
+  // button. Shopify decides whether the modal actually shows; its answer is logged either way, so we
+  // can see whether merchants are getting the ask.
+  const orderCount = stats?.orders ?? 0;
+  useEffect(() => {
+    if (!isReviewWin({ isFirstVisit, showChecklist, orders: orderCount })) return;
+    const notBefore = readReviewNotBefore();
+    if (notBefore === "unavailable" || !reviewAttemptDue(notBefore, Date.now())) return;
+    const timer = setTimeout(async () => {
+      let code = normalizeReviewResultCode("unknown");
+      try {
+        const answer = await shopify.reviews.request();
+        code = normalizeReviewResultCode(answer?.code);
+      } catch {
+        /* keep "unknown" */
+      }
+      saveReviewNotBefore(code);
+      const form = new FormData();
+      form.set("code", code);
+      reviewLog.submit(form, { method: "post", action: "/app/review-log" });
+    }, REVIEW_SHOW_DELAY_MS);
+    return () => clearTimeout(timer);
+    // reviewLog is a new object every render and isn't needed to decide whether to ask.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFirstVisit, showChecklist, orderCount, shopify]);
 
   // Every use case has the same shape (icon and title, a sentence, buttons pinned to the bottom), and
   // the grid stretches the boxes to one height, so a longer sentence doesn't make one box lopsided.

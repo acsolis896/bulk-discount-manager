@@ -17,6 +17,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     await db.codeUsageCount.deleteMany({ where: { shop } });
     await db.codeRedemption.deleteMany({ where: { shop } });
     await db.personalDataAccessLog.deleteMany({ where: { shop } });
+    await db.reviewPromptLog.deleteMany({ where: { shop } });
   } catch (error) {
     console.error(`Failed to purge data for ${shop} on ${topic}`, error);
     throw error;
